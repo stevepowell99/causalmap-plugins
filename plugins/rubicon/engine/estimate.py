@@ -10,7 +10,8 @@ for more. The estimate adds:
 - what a run spends whatever its documents: settling, the method notes, the writing and the report (`BASE`), larger
   where the documents are coded as causal claims;
 - the second reading chosen at settling (`SECOND`): a check by a fresh reader, the default, or a second coding with
-  the check, or none;
+  the check, or none; either kind ends with the report read against the documents by one reader and corrected by
+  another (`READING`);
 - for each token of the documents, what reading them costs (`PER_TOKEN`): once to code, again for the check, again for
   a second coding or a hard recode. A reader re-reads its context on every turn, so re-read tokens come to many times
   the documents' size;
@@ -25,7 +26,9 @@ would take, under that label.
 
 Calibrated on stored runs of this engine over bench corpora from 300 to 907,000 characters, each measured from every
 call in its transcripts; method and errors in `rubicon/reconstructions/plan-limits-estimate/result.md` (not part of
-the plugin). It is a ballpark: the same task over the same documents has varied by half again from one run to the next.
+the plugin). The reading of the report against the documents is not calibrated: no stored run made one, so it is
+assumed to cost as much as the check (`READING`). It is a ballpark: the same task over the same documents has varied by
+half again from one run to the next.
 """
 from __future__ import annotations
 
@@ -50,6 +53,14 @@ BASE = {"themes": (70_000, 1_100_000, 20_000), "causal": (110_000, 2_300_000, 40
 SECOND = {"check": {"themes": (90_000, 1_200_000, 30_000), "causal": (170_000, 3_500_000, 60_000)},
           "none": {"themes": (0, 0, 0), "causal": (0, 0, 0)}}
 SECOND["recode"] = {k: tuple(2 * x for x in v) for k, v in SECOND["check"].items()}
+
+#: Passes the size of the check that the reading of the report against the documents adds to either kind of second
+#: reading: its reader, who reads every document and every sentence of the report as the check does, and the
+#: corrector, who reads the report and the passages each doubt names. Assumed, not calibrated: each is taken to cost
+#: the check's tokens beyond the documents (`SECOND["check"]`) and its pass over them (`PER_TOKEN["check"]`). In the
+#: cold-reader round (`rubicon/reconstructions/cold-reader/result.md`) a correction cost about one and a half to twice a
+#: reading at list, so the corrector at one check is likely low where the reader lists many doubts.
+READING = 2
 
 #: Tokens per token of the documents, for each pass that reads them, by what the documents are coded as: coding every
 #: causal claim writes more rows and takes more turns per document
@@ -76,11 +87,12 @@ def estimate(docs: Path, questions: int = 1, causal: bool = False, second: str =
     tokens = size / BYTES_PER_TOKEN * read / len(files)
     kind = "causal" if causal else "themes"
     q = 1 + PER_QUESTION * (max(1, questions) - 1)
+    against = READING if second != "none" else 0  # the report read against the documents, and corrected
     passes = ["code"] + (["code"] if second == "recode" else []) + (["code"] if hard_recode else []) \
-        + (["check"] if second != "none" else [])
+        + (["check"] * (1 + against) if second != "none" else [])
     out = {}
     for i, k in enumerate(KINDS):
-        fixed = (BASE[kind][i] + SECOND[second][kind][i]) * q
+        fixed = (BASE[kind][i] + SECOND[second][kind][i] + against * SECOND["check"][kind][i]) * q
         per = sum(PER_TOKEN[p][kind][i] for p in passes) * tokens
         out[k] = fixed + (per if k == "fresh" else per * q)
     lo_fixed, per_k = MINUTES[kind]
@@ -101,6 +113,8 @@ def ballpark(n: float) -> str:
 
 def describe(e: dict, windows: list[tuple[str, float]] = ()) -> str:
     second = {"check": "a check by a fresh reader", "recode": "a second coding with the check", "none": "none"}
+    if e["second_reading"] != "none":
+        second[e["second_reading"]] += ", then the report read against the documents and corrected"
     t = e["tokens"]
     lines = [f"Documents: {e['documents_read']} of {e['documents']}, about {ballpark(e['characters'])} characters "
              f"and {ballpark(e['document_tokens'])} tokens to read once."

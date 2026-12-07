@@ -2,7 +2,8 @@
 
 No step of a plugin run records its tokens, since the run happens in the evaluator's own Claude. So the estimate is
 made from the run's size: the characters of every document, read in full once by each code step, once more by the
-second coder and once more by the check where the run was checked; the tables and workflow the writer read; and
+second coder and once more by the check where the run was checked, and once more by the reader of the report and once
+more by whoever ruled on its doubts where the report was read against the documents; the tables and workflow the writer read; and
 everything the run wrote (coded rows, answer, the check's record, the analyst's scripts). Characters become tokens at
 `chars_per_token`. The range then runs from the low energy rates applied to that once, to the high rates applied with
 the agent's overhead (`overhead_high`), which is the larger of the two uncertainties.
@@ -15,16 +16,18 @@ Constants, with their sources, are in `footprint.json`, the one place they are k
 import json
 from pathlib import Path
 
+from . import revisions as rev
+
 K = json.loads((Path(__file__).with_name("footprint.json")).read_text(encoding="utf-8"))
 
 
-def sizes(names, read, index_files, has_check, n_code):
+def sizes(names, read, index_files, has_check, n_code, has_reading=False):
     """(characters read, characters written, characters a revision rereads at least) for one full iteration."""
     size = lambda n: len(read(n).decode("utf-8", errors="replace"))
     docs = sum(size("corpus/" + f) for f in index_files if "corpus/" + f in names)
-    passes = n_code + (2 if has_check else 0)
+    passes = n_code + (2 if has_check else 0) + (2 if has_reading else 0)
     tables = sum(size(n) for n in names if n.startswith("steps/")) + size("workflow.json")
-    written = sum(size(n) for n in names if n.startswith(("coded/", "check/", "work/"))) + size("answer.md")
+    written = sum(size(n) for n in names if n.startswith(("coded/", "check/", "work/", "reading/"))) + size("answer.md")
     answer = size("answer.md")
     return docs * passes + tables, written, tables + answer, answer
 
@@ -47,12 +50,13 @@ def estimate(z, index, workflow, revisions):
     codes = {s.get("id") for s in steps if s.get("kind") == "code"}  # a code step reading code steps reads no document
     n_code = sum(1 for s in steps if s.get("kind") == "code" and not (s.get("inputs") and all(i in codes for i in s["inputs"])))
     has_check = "check/check.md" in names
-    read_c, wrote_c, reread_c, answer_c = sizes(names, z.read, files, has_check, n_code)
-    n_rev = sum(1 for l in revisions.splitlines() if l.strip().startswith("- "))
+    has_reading = "reading/given.json" in names
+    read_c, wrote_c, reread_c, answer_c = sizes(names, z.read, files, has_check, n_code, has_reading)
+    n_rev = rev.count(revisions)
     low = wh(read_c, wrote_c, True) + n_rev * wh(reread_c, answer_c, True)
     high = (1 + n_rev) * wh(read_c, wrote_c, False)
     return {"low_wh": low, "high_wh": high, "low_km": km(low), "high_km": km(high), "revisions": n_rev,
-            "documents": len(files), "code_steps": n_code, "checked": has_check,
+            "documents": len(files), "code_steps": n_code, "checked": has_check, "read_against": has_reading,
             "read_tokens": round(read_c / K["chars_per_token"]), "written_tokens": round(wrote_c / K["chars_per_token"])}
 
 

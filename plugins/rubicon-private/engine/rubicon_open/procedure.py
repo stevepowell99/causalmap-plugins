@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import re
 
-from . import claims, isolation, legacy_weak
+from . import claims, isolation, legacy_weak, reading, revisions
 from . import text as T
 from .names import step_name
 from .steps import PROFILE_KINDS, profile_kind, unit_of_table
@@ -588,7 +588,11 @@ def told(R: dict, steps: list[dict], from_facts: bool = False) -> list[dict]:
                         + ".", None, checked(numbers)))
     stage("Writing and checks", writing)
 
-    revised = [l for l in R.get("revisions", "").splitlines() if l.strip().startswith("- ")]
+    # The report read against the documents, where the run's zip carries a reading of its answer as it stands
+    if reading.STEP in by_id:
+        stage("Read against the documents", reading.told(R))
+
+    revised = revisions.entries(R.get("revisions", ""))
     if revised:
         stage("Revisions", [(f"The report was revised {_times(len(revised))} after it was first created, and counted and "
                              f"checked again{' each time' if len(revised) > 1 else ''}; the changes are listed at the end of this annex.", "revisions",
@@ -811,7 +815,7 @@ for _measure, _source, _figure, _takes in [
     ("key claims tagged", _STEPS + ", the key claims the writer tagged",
      lambda R, D, sid: len(_record(R, sid).get("claims") or []), True),
     ("revisions", "the run's revisions, revisions.md",
-     lambda R, D: len([l for l in (R.get("revisions") or "").splitlines() if l.strip().startswith("- ")]), False),
+     lambda R, D: revisions.count(R.get("revisions")), False),
 ]:
     claims.measure(_measure, "fixed rules", _source, _figure, takes=_takes)
 del _measure, _source, _figure, _takes

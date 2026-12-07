@@ -831,7 +831,8 @@ def check_against(wf: dict, corpus, standard_text: str | None = None) -> list[st
 
 
 def check(wf: dict, attributes, n_documents: int | None = None, standard_text: str | None = None,
-          background: dict[str, str] | None = None, sampled: dict[str, list[str]] | None = None) -> list[str]:
+          background: dict[str, str] | None = None, sampled: dict[str, list[str]] | None = None,
+          may_end_without_answer: bool = False) -> list[str]:
     """Every fault that would stop a runner carrying the workflow out, not only the first. `attributes` are the
     columns the corpus's document list really has, as names or (from `attribute_sizes`) with how many values each
     takes, and `n_documents` how many documents it lists. With the sizes, every table is sized before the run (by
@@ -839,7 +840,8 @@ def check(wf: dict, attributes, n_documents: int | None = None, standard_text: s
     `background` is the background documents' texts (`Corpus.background_texts`), which a judge's stated number is
     checked against. A setting of the wrong shape is a fault like any other: the shape of every step is established
     first (`_shape_faults`), and everything after reads only the steps of the right shape, so the check answers any
-    workflow with its faults and never fails on one."""
+    workflow with its faults and never fails on one. A workflow must end by writing the answer unless
+    `may_end_without_answer`, which the recount sets because a run may only hold steps for others to take."""
     from .judge import check_rubric
     if not (isinstance(wf, dict) and isinstance(wf.get("steps", []), list)):
         return ["the workflow is not {\"steps\": [each step], ...}"]
@@ -1104,7 +1106,9 @@ def check(wf: dict, attributes, n_documents: int | None = None, standard_text: s
                 faults.append(f"{sid}: its tables could hold up to {n:,} cells, about {n * TABLE_CELL_TOKENS:,} tokens, more than "
                               f"half the {budget:,} it reads; count by fewer columns, each table answering one comparison, or set sparse on a table whose combinations mostly cannot occur")
             made[sid] = {"kind": kind}
-    if not steps or not isinstance(steps[-1], dict) or steps[-1].get("kind") != "write":
+    # a recount of a run that writes no answer (it holds steps for other runs to take) passes `may_end_without_answer`,
+    # so a workflow with steps need not end by writing; one with no steps always does
+    if not steps or not (may_end_without_answer or (isinstance(steps[-1], dict) and steps[-1].get("kind") == "write")):
         faults.append("the workflow does not end by writing")
     for k, s in enumerate(steps):  # a per-document step is used where a later step names one of its columns
         if not shapes[k] and s.get("kind") == "code" and s.get("per_document"):

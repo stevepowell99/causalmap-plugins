@@ -1,7 +1,7 @@
 {
   "name": "rubicon-private",
   "displayName": "Rubicon (private)",
-  "version": "0.1.20+cfc37e288aff",
+  "version": "0.1.21+9250b3fa3ce7",
   "description": "Rubicon by Causal Map: checkable AI for evaluators. This copy sends nothing to Causal Map: no usage counts and no update check.",
   "author": {
     "name": "Causal Map",

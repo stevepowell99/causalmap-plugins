@@ -55,7 +55,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # runs from any folder, as recount.py does
 from rubicon_open import console  # noqa: E402
-from rubicon_open import assets, claims, codebook_file, footprint, legacy_weak, locator, node, plan, procedure
+from rubicon_open import assets, claims, codebook_file, footprint, legacy_weak, locator, node, plan, procedure, reading
+from rubicon_open import revisions as rev
 # the one count of coded passages and of how they were found, which the box, the annex and the procedure all give
 from rubicon_open.procedure import found_nowhere, nrows_of, placed_approximately
 from rubicon_open.codebook_file import near_misses
@@ -65,7 +66,7 @@ from rubicon_open.names import in_words, label, lowered, made_of, specs_of, step
 from rubicon_open.legacy_weak import CHAIN_EXPLICIT
 from rubicon_open.run_id import clean as run_id_of
 from rubicon_open.seal import engine_fingerprint, engine_version, seal_broken
-from rubicon_open.steps import LIMITS, ROW_ID, base_of, bases_overlap_said, cited_as, count_ids, group_ids, with_parts, worked_out, said_with_unit, step_of, unit_of_table
+from rubicon_open.steps import FIGURE_LINE, LIMITS, ROW_ID, base_of, bases_overlap_said, cited_as, count_ids, group_ids, with_parts, worked_out, said_with_unit, step_of, unit_of_table
 from rubicon_open.units import base_said, count_said
 from rubicon_open.workflow import arrow_parts, codebook_of, column_values, derived, links_ending, loop_markers, normalise, order_of, sign_of, value_key
 from register import RUNS, handed_over
@@ -87,7 +88,7 @@ def name_of(workflow, revisions, date="", titled=""):
         if len(slug) + len(w) > 50:
             break
         slug = f"{slug}-{w}" if slug else w
-    revised = sum(1 for l in revisions.splitlines() if l.strip().startswith("- "))
+    revised = rev.count(revisions)
     try:
         day = datetime.datetime.strptime(date.strip(), "%d %B %Y").date()
     except ValueError:
@@ -128,23 +129,20 @@ def recounted_afresh(run):
     engine whatever the run's stored recount recorded (None where the recount failed)."""
     with tempfile.TemporaryDirectory() as t:
         fresh = Path(t)
-        for name in ("workflow.json", "answer.md"):
-            shutil.copy2(run / name, fresh / name)
+        # the answer and everything else the recount reads (`reading.RECORD`), the second coder's rows, the first
+        # coder's rows as compared with them and the check's rulings included (`rubicon_open/second_coding.py`)
+        shutil.copy2(run / "answer.md", fresh / "answer.md")
+        for name in reading.RECORD:
+            if (run / name).is_dir():
+                shutil.copytree(run / name, fresh / name)
+            elif (run / name).is_file():
+                (fresh / name).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(run / name, fresh / name)
         # a run made before the weak mark was retired is recounted as it was made (`legacy_weak`)
         wf = json.loads((run / "workflow.json").read_text(encoding="utf-8"))
         if not legacy_weak.reads(wf) and legacy_weak.marked(wf, legacy_weak.records_in(run / "recount" / "steps")):
             (fresh / "workflow.json").write_text(json.dumps(legacy_weak.flag(wf, True), indent=1, ensure_ascii=False),
                                                  encoding="utf-8", newline="\n")
-        for sub in ("corpus", "background", "coded", "judged", "earlier"):
-            if (run / sub).is_dir():
-                shutil.copytree(run / sub, fresh / sub)
-        # the second coder's rows, from which the recount says whether each recorded finding holds on that coding too,
-        # the first coder's rows as compared with them, and the check's rulings (`rubicon_open/second_coding.py`)
-        for sub in ("coded", "first"):
-            if (run / "recode" / sub).is_dir():
-                shutil.copytree(run / "recode" / sub, fresh / "recode" / sub)
-        if (run / "recode" / "rulings.json").is_file():
-            shutil.copy2(run / "recode" / "rulings.json", fresh / "recode" / "rulings.json")
         done = subprocess.run([sys.executable, "-I", "-S", str(ENGINE / "recount.py"), str(fresh), "--answer",
                                str(fresh / "answer.md")], capture_output=True, text=True, encoding="utf-8")
         if done.returncode:
@@ -197,7 +195,8 @@ def kept(old, new):
 def bundle(run, out, render):
     """The recounted run as one zip, as the Rubicon page opens it, sealed: `SHA256SUMS` lists the SHA-256 of every
     other file in it, and the SHA-256 of that list is the run's fingerprint, which the report prints.
-    Fixed dates and order make the same run always give the same zip."""
+    Fixed dates and order make the same run always give the same zip. Returns why the run's reading of the report
+    against the documents is left out of the zip, where it is (`reading.not_of`), and nothing otherwise."""
     rec = run / "recount"
     files = {n: p for n, p in recorded(rec).items() if not n.startswith(("steps/", "corpus/", "background/"))}
     # The answer as written, cell ids and figure lines and all, so the zip alone rebuilds the report (`unpack`)
@@ -227,10 +226,18 @@ def bundle(run, out, render):
             + sorted((run / "recode" / "first").glob("*.json")):
         if p.is_file():
             files["check/" + p.relative_to(run).as_posix().removeprefix("recode/")] = p
+    # The reading of the report against the documents (`rubicon_open/reading.py`): what the reader was given, beside
+    # the run's own documents, its doubts, the rulings on them, and the comparison of the record before and after; only
+    # where it is a reading of the answer and the record as they stand, so a report never states one made of other text
+    left_out = reading.not_of(run)
+    for name in [] if left_out else reading.KEPT:
+        if (run / reading.FOLDER / name).is_file():
+            files[f"{reading.FOLDER}/{name}"] = run / reading.FOLDER / name
     entries = [(n, p.read_bytes()) for n, p in files.items()]
     # How the report was drawn, so the zip alone draws it again under the same name, from the same engine
     entries.append(("render.json", json.dumps(render, indent=1, ensure_ascii=False).encode("utf-8")))
     out.write_bytes(sealed(entries))
+    return left_out
 
 
 def sealed(entries):
@@ -260,7 +267,7 @@ def unpack(zipped, run):
         for n in z.namelist():
             if n.endswith("/"):
                 continue
-            to = (run / n if n in ("answer.md", "revisions.md", "render.json", "SHA256SUMS") or n.startswith(("coded/", "judged/", "work/", "earlier/"))
+            to = (run / n if n in ("answer.md", "revisions.md", "render.json", "SHA256SUMS") or n.startswith(("coded/", "judged/", "work/", "earlier/", reading.FOLDER + "/"))
                   else run / n.removeprefix("check/") if n == "check/check.md"
                   else run / "recode" / n.removeprefix("check/") if n.startswith("check/") else run / "recount" / n)
             to.parent.mkdir(parents=True, exist_ok=True)
@@ -376,6 +383,8 @@ def load(zipped):
             # what isolate.py gave the second coder and what its log of the helpers shows, where it opened the second reading
             "given": json.loads(text("check/given.json") or "null"),
             "helpers": json.loads(text("check/helpers.json") or "null"),
+            # the reading of the report against the documents, where the run had one (`rubicon_open/reading.py`)
+            "reading": reading.load(text),
             # what was put to the evaluator to agree, and their answer, where the run kept a record of it; None where it kept none
             "agreements": json.loads(text("work/agreements.json")) if "work/agreements.json" in names else None,
             # the documents the AI that wrote the answer says it read and found nothing relevant in, where it said
@@ -410,6 +419,13 @@ def problems(zipped):
     if differs:
         return [f"its recount does not follow from its coded rows and its answer: {', '.join(differs)} would change. "
                 "Recount with recount.py <folder> --answer answer.md, then create it again"]
+    return answer_problems(report)
+
+
+def answer_problems(report, then="recount, then create it again"):
+    """Why no report may be created from an answer whose recount wrote `report` (its `report.json`), one line each:
+    the faults in the answer and its claims that `problems` refuses. Empty means the recount is clear of them. `then`
+    is what each line says to do once its fault is put right, which depends on what the caller refuses."""
     # The recount is the one place that knows which rows exist; a citation it names as no row would draw as a bare id
     # that opens nothing
     unknown = (report.get("answer") or {}).get("citations_to_no_row") or []
@@ -421,16 +437,16 @@ def problems(zipped):
     unbacked = sorted({**(report.get("claims_citing_rows_they_do_not_read") or {}),
                        **dict.fromkeys(report.get("claims_resting_on_no_row") or [], [])}.items())
     return ([f"the answer cites {', '.join(unknown)}, which no row of the run is called, so a reader would see a bare id "
-             "that opens no passage. Cite each passage by the id recount/rows.md gives it, recount, then create it again"]
+             f"that opens no passage. Cite each passage by the id recount/rows.md gives it, {then}"]
             if unknown else []) + \
         ([f"the answer quotes words that no document holds: {'; '.join(chr(34) + q + chr(34) for q in unquoted)}. Copy each "
-          "word for word from its document, or remove its quotation marks if it is not a quotation, recount, then create it again"]
+          f"word for word from its document, or remove its quotation marks if it is not a quotation, {then}"]
          if unquoted else []) + \
         ([f"the answer states numbers that differ from their counts: {'; '.join(differ)}. Correct each to its count, "
-          "recount, then create it again"] if differ else []) + \
+          f"{then}"] if differ else []) + \
         ([f"claims rest on rows the run does not hold, or on none: "
           + "; ".join(f"{c} ({', '.join(rs) if rs else 'no row'})" for c, rs in unbacked)
-          + ". Tag each claim with the ids recount/rows.md gives its passages, recount, then create it again"] if unbacked else [])
+          + f". Tag each claim with the ids recount/rows.md gives its passages, {then}"] if unbacked else [])
 
 
 def group_column(index):
@@ -668,7 +684,7 @@ def cell_of(cid):
     if re.fullmatch(r"[a-z]\w*", base) and base != cid:  # a table's own measure opens the units it read, as {<id>.of} does
         base += ".of"
     return base if re.fullmatch(r"[a-z]\w*(?:\.(?:c\d+|of)|\[[^\[\]{}\n]*\])", base) else None
-FIG = re.compile(r"^\{\{figure\s+([\w]+)\}\}$")
+FIG = FIGURE_LINE
 #: [§ A heading]: a claim that builds on a finding stated in that section of the answer, which is how a revision follows
 #: what rests on what (stale.py)
 SEE = re.compile(r"\[§\s*([^\]]+)\]")
@@ -1672,7 +1688,7 @@ def matrix(R, D):
 #: What each kind of step makes, as the Rubicon page names a step's result (webapp/rubicon/js/model.js PIECE_MADE)
 MADE = {"sample": "documents drawn", "code": "rows", "group": "codebook", "profile": "summaries", "tabulate": "table", "judge": "verdicts",
         "claims": "claims",
-        "write": "answer", "recode": "rows", "check": "record"}
+        "write": "answer", "recode": "rows", "check": "record", "read": "record"}
 
 
 def record_html(text):
@@ -1709,14 +1725,22 @@ def drawn_steps(R):
     """The workflow's steps, and for a checked run the check's own after them: the second coder's blind coding, where
     the run had one (`procedure.second_coded`), and the check that ruled on where the two codings differ, or read the
     answer against the documents where it was the whole second reading, and corrected the rows and the answer, which the
-    answer reads. The second coder's rows count as made only where the zip holds them. The Rubicon page adds the same to a run it opens from its zip (`model.piecesFromBundle`)."""
+    answer reads. The second coder's rows count as made only where the zip holds them. The Rubicon page adds the same to a run it opens from its zip (`model.piecesFromBundle`).
+    Then, where the zip carries a reading of the report against the documents (`rubicon_open/reading.py`), that reading,
+    which reads no step and whose corrections the answer reads; the Rubicon page does not draw it yet."""
     steps = R["workflow"].get("steps", [])
-    if not R.get("check"):
+    after = []
+    if R.get("check"):
+        second = [{"id": "second_coding", "kind": "recode", "inputs": []}] if procedure.second_coded(R) else []
+        after = second + [{"id": "check", "kind": "check", "inputs": [st["id"] for st in steps if st.get("kind") == "code"]
+                           + [s["id"] for s in second]}]
+    if R.get("reading"):
+        after.append({"id": reading.STEP, "kind": "read", "inputs": []})
+    if not after:
         return steps
-    second = [{"id": "second_coding", "kind": "recode", "inputs": []}] if procedure.second_coded(R) else []
-    check = {"id": "check", "kind": "check", "inputs": [st["id"] for st in steps if st.get("kind") == "code"] + [s["id"] for s in second]}
+    read = [s["id"] for s in after if s["kind"] in ("check", "read")]
     inputs = lambda st: list(st.get("inputs") or ([st["input"]] if st.get("input") else []))
-    return [dict(st, inputs=inputs(st) + ["check"]) if st.get("kind") == "write" else st for st in steps] + second + [check]
+    return [dict(st, inputs=inputs(st) + read) if st.get("kind") == "write" else st for st in steps] + after
 
 
 def map_elements(R):
@@ -1729,7 +1753,8 @@ def map_elements(R):
     # each node named as the annex names its step (`names`), never by its id; the check's own steps are not the
     # workflow's, so they keep their plain names ("Second coding", "Check") rather than a kind word repeating them
     specs = specs_of(R["workflow"])
-    made = set(R["steps"]) | ({"check"} | ({"second_coding"} if R.get("recoded") else set()) if R.get("check") else set())
+    made = set(R["steps"]) | ({"check"} | ({"second_coding"} if R.get("recoded") else set()) if R.get("check") else set()) \
+        | ({reading.STEP} if R.get("reading") else set())
     def reads(st):
         cols = [c.get("values")[9:] for c in st.get("columns", []) if str(c.get("values", "")).startswith("codebook:")]
         return [i for i in dict.fromkeys(list(st.get("inputs") or ([st["input"]] if st.get("input") else [])) + cols) if i in ids]
@@ -2304,6 +2329,9 @@ def annex(R, D, static=False, earlier=None, number=None):
                       '<div class="rb-block" data-node="asset:check"><details><summary>The check\'s record '
                       f'<span class="small">check.md</span></summary><div class="record">{record_html(record)}</div></details></div>')
                    + "</section>")
+    # the reading of the report against the documents, after the check, where the run had one
+    if said := reading.annex(R, static):
+        out.append(said)
     out.append("</div>")
     if R.get("fingerprint"):
         checked = again(hashed("record"), "How that fingerprint is made, and how to check the zip against it and the report against the zip, is told under The record in")
@@ -2314,7 +2342,7 @@ def annex(R, D, static=False, earlier=None, number=None):
                    + (f", with Rubicon {esc(R['version'])}" if R.get("version") else "") + ". The zip's fingerprint is "
                    f'<code class="fingerprint">{R["fingerprint"]}</code>.' + ("</p>" + checked if checked else f" {record_check(counts_from_facts(R, D))}</p>"))
     out.append("<h3>Caveats</h3>" + (again(hashed("caveats"), "The caveats are the same as in") or caveats()))
-    revised = [l.strip()[2:] for l in R.get("revisions", "").splitlines() if l.strip().startswith("- ")]
+    revised = rev.entries(R.get("revisions", ""))
     if revised:
         out.append(f'<h3 id="{procedure.anchor("revisions")}">Revisions</h3><p>'
                    "Changes made after the first report, each recounted and checked before this "
@@ -2382,6 +2410,7 @@ def carbon_details(F, combined=False):
             if combined else
             f"The {F['documents']} documents were read in full once by each of the {F['code_steps']} coding steps"
             + (", by the second coder and by the check" if F["checked"] else "")
+            + (", by the reader of the report and by whoever ruled on its doubts" if F.get("read_against") else "")
             + ", and the writer read the tables; everything the run wrote counts as output.")
     revised = (" " + footprint.covers(F["revisions"]).strip() + " The zip holds only the latest state, so each revision "
                "is counted at the low end as rereading the tables and writing the answer again, and at the high end as "
@@ -2534,18 +2563,21 @@ def summary(R, a, nrows, D=None):
         "<li>" + claims.claim(
             f"No counts: the answer states no number computed from {procedure.from_said('the coded passages', counts_from_facts(R, D))}, "
             "so its findings rest on the passages cited and quoted beside them.", "record", {"numbers counted": 0}) + "</li>")
-    # the quotations as the recount found them: "every one" only when none was placed approximately, and no line of
-    # success over no passages at all
-    rough = placed_approximately(R)
+    # the quotations as the recount found them, over the passages given as the annex's checks count them: "every one"
+    # only when none was placed approximately or found nowhere, and no line of success over no passages at all
+    rough, notfound = placed_approximately(R), found_nowhere(R)
+    given = nrows + notfound
+    tally = [f"{nrows - rough} found word for word in their interview"] + ([f"{rough} only approximately"] if rough else []) \
+        + ([f"{notfound} found nowhere and left out of every count"] if notfound else [])
     click = lambda words: f'<span class="click"{claims.plain()}> {words}</span>'
     found = ("<li>" + claims.claim("No passages were coded, so there was no quotation to find in the interviews.", "record",
-                                   {"passages coded": 0}) + "</li>" if not nrows else
+                                   {"passages coded": 0}) + "</li>" if not given else
              "<li>" + claims.claim(
-                 f"<b>{nrows}</b> quotations, "
-                 + (f"{nrows - rough} found word for word in their interview and {rough} only approximately." if rough
+                 f"<b>{given}</b> quotations, "
+                 + (", ".join(tally[:-1]) + " and " + tally[-1] + "." if len(tally) > 1
                     else "every one found word for word in its interview."),
-                 "count", {"passages coded": nrows, "quotations placed approximately": rough,
-                           "quotations found word for word": nrows - rough})
+                 "count", {"passages coded": nrows, "passages given": given, "passages found nowhere": notfound,
+                           "quotations placed approximately": rough, "quotations found word for word": nrows - rough})
              + click("Click the interview ID after a quotation to see the cited passages.") + "</li>")
     out = [f'<li class="head"><span class="vb-t"{claims.plain()}>{BOX_TITLE}<small>{VERIFIED_WHEN}</small></span></li>', counted, found]
     if a.get("claims_cited"):
@@ -2567,6 +2599,9 @@ def summary(R, a, nrows, D=None):
                    + claims.claim(procedure.changed_said(R), "reader", {"sentences changed": procedure.sentences_changed(R)}) + "</li>")
     if said := coders_said(R):
         out.append("<li>" + said + "</li>")
+    # the reading of the report against the documents, after the check, where the run had one
+    if said := reading.box(R):
+        out.append(said)
     if said := sensitivity_line(R):
         out.append("<li>" + said + click(f"Each finding is listed in the annex, under “{SENSITIVITY}”.") + "</li>")
     out.append(f'<li class="not-checked"{claims.plain()}>{NOT_CHECKED}</li>')
@@ -2974,6 +3009,7 @@ if __name__ == "__main__":
         given = unpack(run, folder)
         zipped = folder / f"{given['name']}.zip.part"
         shutil.copy2(run, zipped)
+        unread = []  # the zip states whatever reading it carries, which was of its answer when it was made
     else:
         folder = run
         workflow = json.loads((folder / "workflow.json").read_text(encoding="utf-8"))
@@ -2983,7 +3019,7 @@ if __name__ == "__main__":
         render = {"name": name, "date": date,
                   "engine": engine_fingerprint(ENGINE), "version": engine_version(ENGINE)}
         zipped = folder / f"{name}.zip.part"  # named once its fingerprint is known
-        bundle(folder, zipped, render)
+        unread = bundle(folder, zipped, render)
     refused = problems(zipped)
     if refused:
         zipped.unlink()
@@ -3047,6 +3083,11 @@ if __name__ == "__main__":
         written.insert(1 if write_page else 0, doc_name)
     print(f"wrote {', '.join(written[:-1]) + ' and ' if len(written) > 1 else ''}{written[-1]} in {out_dir}"
           + ("" if write_page else f", beside {page_name}"))
+    if unread:
+        print(f"The reading of the report against the documents in {reading.FOLDER}/ is not stated in this report, and its "
+              f"zip does not carry it, since it was not made of the answer and the record as they stand: {'; '.join(unread)}. "
+              f"Its files are left as they are. To state a reading, run isolate.py open-reading, which sets the earlier one "
+              "aside, read and close it again, then create the report again.")
     if earlier:
         listed = ", ".join(f for f, _ in earlier)
         print(f"{listed}, listed in {RUNS} as handed over under this name, {'is' if len(earlier) == 1 else 'are'} left as "

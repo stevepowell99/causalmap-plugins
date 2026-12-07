@@ -47,6 +47,11 @@ COUNT_ID = r"[\w-]+(?:\.[\w.-]+|\[[^\[\]{}\n]*\](?:\.[\w.-]+)?)"
 #: `{t[a] % - t[b] %}`. `WORKED` reads the parts of one; `REFERENCE` finds one in an answer.
 WORKED = rf"({COUNT_ID})(\s*%)?(?:\s+([-/])\s+({COUNT_ID})(\s*%)?)?"
 REFERENCE = rf"{COUNT_ID}(?:\s*%)?(?:\s+[-/]\s+{COUNT_ID}(?:\s*%)?)?"
+#: A line of an answer holding only `{{figure <tabulate step id>}}`, which a report draws as that table's chart
+FIGURE_LINE = re.compile(r"^\{\{figure\s+([\w]+)\}\}$")
+#: The run's own folders a recount reads beside its workflow and answer: the documents, the background, the coded rows,
+#: the readings recorded for judgements and claims, and the earlier runs steps were taken from
+RUN_FOLDERS = ("corpus", "background", "coded", "judged", "earlier")
 
 
 def count_ids(reference: str) -> list[str]:

@@ -26,6 +26,7 @@ import shutil
 import zipfile
 from pathlib import Path
 
+from . import revisions
 from .corpus import as_read
 from .seal import seal_broken
 
@@ -64,13 +65,12 @@ def find(folder: Path, fingerprint: str) -> Path | None:
 
 
 def revision_of(z: zipfile.ZipFile) -> int:
-    """Which revision of its run a zip holds: 0 for the first report, n for `-revision-n`."""
+    """Which revision of its run a zip holds: 0 for the first report, n after n revisions. Counted from the zip's own
+    `revisions.md`, which the report's file name once counted by another rule, so zips made either way compare."""
     try:
-        name = json.loads(z.read("render.json").decode("utf-8")).get("name", "")
-    except (KeyError, ValueError):
+        return revisions.count(z.read("revisions.md").decode("utf-8"))
+    except KeyError:
         return 0
-    m = re.search(r"-revision-(\d+)$", name)
-    return int(m.group(1)) if m else 0
 
 
 def revised_since(folder: Path, run_id: str, fingerprint: str) -> list[str]:

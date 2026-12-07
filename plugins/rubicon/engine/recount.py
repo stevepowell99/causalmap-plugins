@@ -92,13 +92,13 @@ wf = W.normalise(wf)
 if any(W.combining(st, {x.get("id"): x for x in wf["steps"][:k]}) for k, st in enumerate(wf["steps"])):
     # a step that puts codings together has the columns and links they share filled in, which the report and the page read
     (out / "workflow.json").write_text(json.dumps(wf, indent=1, ensure_ascii=False), encoding="utf-8", newline="\n")
-report: dict = {"workflow_faults": taken_faults + W.check(wf, W.attribute_sizes(corpus), len(corpus.documents))
+report: dict = {"workflow_faults": taken_faults + W.check(wf, W.attribute_sizes(corpus), len(corpus.documents),
+                                                      may_end_without_answer=True)
                 + ([] if cell_ids in S.CELL_IDS else [f"cell_ids is {cell_ids!r}; it is one of {', '.join(S.CELL_IDS)}"]),
                 # the workflow as this recount wrote it, which is what the run's zip carries, against the published schema
                 "format": open_format.checked(json.loads((out / "workflow.json").read_text(encoding="utf-8")))}
 if taken:
     report["earlier_runs"] = taken
-report["workflow_faults"] = [f for f in report["workflow_faults"] if "does not end by writing" not in f or not wf.get("steps")]
 
 given: dict[str, dict[str, list]] = {}
 
@@ -260,7 +260,7 @@ def under_second_coding() -> dict | None:
                                          for c in f.get("holds") or [] if isinstance(c, dict)]}
                     for fid, f in found.items() if isinstance(f, dict)}
         (b / "workflow.json").write_text(json.dumps(there, ensure_ascii=False), encoding="utf-8")
-        for sub in ("corpus", "background", "coded", "judged", "earlier"):
+        for sub in S.RUN_FOLDERS:
             if (folder / sub).is_dir():
                 shutil.copytree(folder / sub, b / sub)
         (b / "judged" / F.FILE).write_text(json.dumps(ours, ensure_ascii=False), encoding="utf-8")

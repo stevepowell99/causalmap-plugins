@@ -23,6 +23,7 @@ Ask for at most so many groups, never exactly so many, and expect fewer than fee
 ## What a group's name must do
 
 - **Name what varies, not the topic.** "Quality of pre-visit preparation" names something that can be better or worse; "Programme structure and administration" names a filing drawer. Where the work is causal, the name should read as the subject of a causal sentence: "X led to ...".
+- **Keep to one style, and say what happened or was the case.** Propositional names such as "Has a working bank account" are our default, [semi-quantitative](https://garden.causalmap.app/labels-semi-quant/) names such as "Quality of pre-visit preparation" the alternative, and one codebook normally keeps to one of them (see [label style](https://garden.causalmap.app/minimalist/)). "Bank account" by itself fails: it could mean having one, lacking one, or anything to do with banks.
 - **One idea per name.** A name joining two things with "and" is a sign that two groups have been merged. "X and Y" is acceptable only where X and Y are, in this material, two names for the same thing: Holland and the Netherlands usually go together, though not in every context; Russia and Brazil never do. Never use "X vs Y".
 - **Stay close to the words people used.** Reuse an original label where one already covers the group. Concrete and memorable beats abstract and tidy. About eight words at most.
 

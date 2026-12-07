@@ -327,6 +327,14 @@ FOLDER = [
                                   "made by a reader separate from the analyst."),
     ("check.md", "the checker", "The check: a fresh reader's reading of the answer against the passages it cites and "
                                 "the documents, its ruling on each disagreement, and what it corrected."),
+    ("reading/", "`isolate.py`, a reader and a corrector",
+     "The answer read against the documents after the check, by a reader given a folder holding only the documents "
+     "(`documents/`), the question (`question.txt`), the answer as its readers see it (`answer.md`) and its brief "
+     "(`brief.md`): what it was given, with the SHA-256 of every file behind the answer as it stood then "
+     "(`given.json`), the sentences it doubted (`doubts.json`), a corrector's ruling on each, asked to change the "
+     "answer's words and nothing behind them (`doubts-ruled.json`), and whether fixed rules found those files changed "
+     "by the end, with the answer and those files as the reading left them (`record.json`). A zip carries the reading "
+     "only while the answer and the files behind it are as the reading left them."),
     ("earlier/<zip>", "the recount", "The sealed zip of each earlier run a step is taken from."),
     ("revisions.md", "the analyst", "Each revision of the finished run, dated: what was asked, and what changed in the "
                                     "workflow, the coding and the answer."),
@@ -383,6 +391,9 @@ ZIP = [
                               "`recode/batches/<n>/`"),
     ("check/first/<id>.json, check/rulings.json", "`recode/`: the first coder's rows as compared with the second "
                                                   "coder's, and the check's ruling on each place they differed"),
+    ("reading/given.json, reading/brief.md, reading/question.txt, reading/answer.md, reading/doubts.json, "
+     "reading/doubts-ruled.json, reading/record.json",
+     "`reading/`, all of it but the documents, which are the run's own (`rubicon_open/reading.py`)"),
     ("render.json", "The name and date the report was created under, and the fingerprint and version of the engine "
                     "that created it"),
     ("SHA256SUMS", "The seal: the SHA-256 of every other file, in the form `sha256sum -c` reads"),

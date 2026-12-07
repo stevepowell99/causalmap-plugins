@@ -20,7 +20,11 @@ document outside its batch, or a step with one row per document leaves one of it
 nothing in. `compare.py` makes the same check, and refuses rows in `coded/` that are not what the join wrote
 (`joined_faults`).
 
-`isolate.py <run> close` reads those notes and transcripts and writes `recode/helpers.json`: whether the log is whole
+`isolate.py <run> close` reads those notes and transcripts and writes `recode/helpers.json`. A note counts where its
+session is in the run's folder, above it or in it. A note that gives no helper type is left out and counted apart
+(`forks`): Claude Code gives the type of every helper the Agent tool starts, and sends a stop with none, no start and no
+transcript, for a fork of its own at the end of a session's turn (seen on 30 November 2026), which no brief started, so
+it does not make the log read as partial. `helpers.json` holds how many forks were left out, whether the log is whole
 (`LOG`), and for each helper its type, how its prompt compares with each brief (`PROMPT`), and each tool call with the
 file it names relative to the run, placed in the second coder's folder, outside it, or naming no folder (`WHERE`), which
 counts as outside: a search given no path searches wherever the session is. It writes `recode/readers.json` from them,
@@ -402,9 +406,11 @@ def close(run: Path, data: str | None = None, same: tuple = ()) -> dict:
     def related(n):
         cwd = os.path.normcase(os.path.abspath(n["cwd"])) if n.get("cwd") else None
         return cwd is not None and (here == cwd or here.startswith(cwd.rstrip("\\/") + os.sep) or cwd.startswith(here + os.sep))
-    by = {}
+    by, forks = {}, set()
     for n in notes:
-        if n.get("agent_id") and related(n):
+        if n.get("agent_id") and related(n) and not n.get("agent_type"):
+            forks.add(n["agent_id"])  # Claude Code's own fork, which no Agent call started
+        elif n.get("agent_id") and related(n):
             h = by.setdefault(n["agent_id"], {"agent": n["agent_id"], "type": n.get("agent_type"), "started": False,
                                               "stopped": False, "_transcript": None, "_session": None})
             h["started"] |= n.get("event") == "SubagentStart"
@@ -433,7 +439,7 @@ def close(run: Path, data: str | None = None, same: tuple = ()) -> dict:
             out["agent_calls"] = sum(1 for c in agent_calls.get(h["_session"], []) if _norm(str(c["input"].get("prompt") or "")) == p)
         helpers.append(out)
     log = "absent" if not by else "complete" if whole else "partial"
-    record = {"log": log, "helpers": helpers}
+    record = {"log": log, "forks": len(forks - set(by)), "helpers": helpers}
     _write_json(recode / "helpers.json", record)
     wrote = {"second_coding": _writes_rows, "check": lambda c: c["writes"] and c["path"] == "check.md"}
     readers = {}
