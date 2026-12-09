@@ -1,7 +1,7 @@
 {
   "name": "rubicon",
   "displayName": "Rubicon",
-  "version": "0.1.22+6d9b7c121918",
+  "version": "0.1.23+89319bf22c6f",
   "description": "Rubicon by Causal Map: checkable AI for evaluators. Asks before sending Causal Map each run's size and outline, never its content.",
   "author": {
     "name": "Causal Map",

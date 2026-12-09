@@ -63,9 +63,12 @@ OUTLINE = ("v", "e", "m", "run", "docs", "words", "q", "taken", *KINDS, "passage
 #: The longest address the web fetch tool of the Claude app and Cowork opens; a longer one fails as `url_too_long`
 #: (platform.claude.com/docs/en/agents-and-tools/tool-use/web-fetch-tool, read 9 December 2026)
 FETCH_LIMIT = 250
-#: How the address spells each key other than the steps': one letter
-WIRE = {"v": "v", "e": "e", "m": "m", "run": "r", "docs": "d", "words": "w", "q": "q", "taken": "t", "passages": "p",
+#: How the address spells each key other than the steps': one letter, never `t`, which the Claude app's web fetch drops
+#: from an address it opens (seen 9 December 2026), so the relay then finds a key missing and counts nothing
+WIRE = {"v": "v", "e": "e", "m": "m", "run": "r", "docs": "d", "words": "w", "q": "q", "taken": "a", "passages": "p",
         "second": "s", "minutes": "n", "tied": "i"}
+#: Letters an earlier short address used, read back too: 0.1.22 spelled `taken` as `t`
+EARLIER = {"t": "taken"}
 #: The one key the address gives the steps of every kind, their counts in the order of `KINDS`, joined by dots
 STEPS = "k"
 
@@ -78,12 +81,12 @@ def wire(values: dict[str, str]) -> list[tuple[str, str]]:
 
 
 def read(pairs) -> list[tuple[str, str]] | None:
-    """An address's pairs with each key as `OUTLINE` names it, for `check`: the spelling `wire` gives read back, or the
-    full one earlier plugins send, taken as it is; None for a short spelling that is not `wire`'s."""
+    """An address's pairs with each key as `OUTLINE` names it, for `check`: the spelling `wire` gives (or `EARLIER`'s
+    letters) read back, or the full one earlier plugins send, taken as it is; None for any other short spelling."""
     pairs = list(pairs or ())
     if STEPS not in (k for k, _ in pairs):
         return pairs
-    back, got = {w: k for k, w in WIRE.items()}, []
+    back, got = {**EARLIER, **{w: k for k, w in WIRE.items()}}, []
     for k, v in pairs:
         if k == STEPS and len(v.split(".")) == len(KINDS):
             got += zip(KINDS, v.split("."))
