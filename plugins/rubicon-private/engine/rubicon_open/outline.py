@@ -19,6 +19,10 @@ sets travels further. The database function that stores the row checks the same 
 - `second`: the second reading (`SECOND`);
 - `minutes`: from the run's first agreement to this hand-over, in bands;
 - `tied`: the share of the answer's sentences that the recount read for a tie to the passages and found tied, in bands.
+
+The address spells these keys shorter than the row does (`wire`), so that the longest address any value allows stays
+within the length the Claude app's web fetch tool opens (`FETCH_LIMIT`); the relay reads it back (`read`), and takes the
+full spelling too, as plugins before the short one send it.
 """
 from __future__ import annotations
 
@@ -54,8 +58,40 @@ BANDS = {"docs": ((1, "1"), (5, "2-5"), (10, "6-10"), (25, "11-25"), (50, "26-50
          "tied": ((49, "under-50"), (79, "50-79"), (89, "80-89"), (99, "90-99"), (None, "100"))}
 #: The value a banded key takes where the run's files cannot say
 UNKNOWN = {"passages": "unknown", "minutes": "unknown", "tied": "none"}
-#: The address's keys, in order, and nothing else
+#: The outline's keys, in order, and nothing else: as the row holds them, and as earlier plugins spelled the address
 OUTLINE = ("v", "e", "m", "run", "docs", "words", "q", "taken", *KINDS, "passages", "second", "minutes", "tied")
+#: The longest address the web fetch tool of the Claude app and Cowork opens; a longer one fails as `url_too_long`
+#: (platform.claude.com/docs/en/agents-and-tools/tool-use/web-fetch-tool, read 9 December 2026)
+FETCH_LIMIT = 250
+#: How the address spells each key other than the steps': one letter
+WIRE = {"v": "v", "e": "e", "m": "m", "run": "r", "docs": "d", "words": "w", "q": "q", "taken": "t", "passages": "p",
+        "second": "s", "minutes": "n", "tied": "i"}
+#: The one key the address gives the steps of every kind, their counts in the order of `KINDS`, joined by dots
+STEPS = "k"
+
+
+def wire(values: dict[str, str]) -> list[tuple[str, str]]:
+    """The address's pairs for an outline: each key as `WIRE` spells it, in the order of `OUTLINE`, with the steps' counts
+    as one value where the first kind of step stands."""
+    return [(STEPS, ".".join(values[k] for k in KINDS)) if k == KINDS[0] else (WIRE[k], values[k])
+            for k in OUTLINE if k not in KINDS[1:]]
+
+
+def read(pairs) -> list[tuple[str, str]] | None:
+    """An address's pairs with each key as `OUTLINE` names it, for `check`: the spelling `wire` gives read back, or the
+    full one earlier plugins send, taken as it is; None for a short spelling that is not `wire`'s."""
+    pairs = list(pairs or ())
+    if STEPS not in (k for k, _ in pairs):
+        return pairs
+    back, got = {w: k for k, w in WIRE.items()}, []
+    for k, v in pairs:
+        if k == STEPS and len(v.split(".")) == len(KINDS):
+            got += zip(KINDS, v.split("."))
+        elif k in back:
+            got.append((back[k], v))
+        else:
+            return None
+    return got
 
 
 def band(key: str, n: int) -> str:

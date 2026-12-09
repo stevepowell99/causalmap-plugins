@@ -58,10 +58,14 @@ function canonicalizeWithMap(s, dropPunct) {
     const map = [] // out[i] came from s[map[i]]
     let seenNonWs = false
     let inWs = false
+    // The last character appended. Reading out[out.length - 1] instead makes V8 flatten the growing
+    // string at every dot, which took about ten seconds on a source of 1.1 million characters.
+    let last = ''
     const append = (ch, originalIdx) => {
         // Collapse runs of dots ('.', '...', ellipsis) to a single '.'
-        if (ch === '.' && out.length > 0 && out[out.length - 1] === '.') return
+        if (ch === '.' && last === '.') return
         out += ch
+        last = ch
         map.push(originalIdx)
     }
     for (let i = 0; i < s.length; i++) {
@@ -81,6 +85,7 @@ function canonicalizeWithMap(s, dropPunct) {
             if (!seenNonWs) continue // trim leading
             if (inWs) continue       // collapse runs
             out += ' '
+            last = ' '
             map.push(i)
             inWs = true
             continue
@@ -119,15 +124,13 @@ function lowerSameLength(s) {
     return out
 }
 
-// Count of differing characters; length difference is penalised heavily (no indel alignment).
-// Bails out early once differences exceed limit (the caller only cares about <= limit).
-function simpleDistance(str1, str2, limit) {
-    if (str1.length !== str2.length) {
-        return Math.abs(str1.length - str2.length) + Math.min(str1.length, str2.length)
-    }
+// Count of characters where `needle` differs from `hay` read from `from` (no indel alignment).
+// Bails out early once differences exceed limit (the caller only cares about <= limit). Reads `hay`
+// in place, since copying and lowercasing a window at every position cost more than the comparison.
+function distanceAt(hay, from, needle, limit) {
     let differences = 0
-    for (let i = 0; i < str1.length; i++) {
-        if (str1[i] !== str2[i] && ++differences > limit) return differences
+    for (let i = 0; i < needle.length; i++) {
+        if (hay.charCodeAt(from + i) !== needle.charCodeAt(i) && ++differences > limit) return differences
     }
     return differences
 }
@@ -289,9 +292,9 @@ export function createQuoteLocator(sourceText, opts = {}) {
         // Strategy 2: bounded fuzzy scan for a few stray characters. Approximate, so low trust.
         if (strippedSelected.length > 1000) return null
         const maxDistance = Math.min(5, Math.floor(strippedSelected.length * 0.05))
-        for (let i = 0; i <= src.length - strippedSelected.length; i += 5) {
-            const window = src.substring(i, i + strippedSelected.length)
-            if (simpleDistance(lowerSameLength(window), lowerSelected, maxDistance) <= maxDistance) {
+        // lowerSource has src's length and lowerSelected has strippedSelected's, so offsets carry over.
+        for (let i = 0; i + lowerSelected.length <= lowerSource.length; i += 5) {
+            if (distanceAt(lowerSource, i, lowerSelected, maxDistance) <= maxDistance) {
                 return { start: i, end: i + strippedSelected.length, confidence: 'fuzzy' }
             }
         }

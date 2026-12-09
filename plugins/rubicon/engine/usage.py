@@ -19,7 +19,8 @@ without a query string with the published version alone and adds no row, so the 
 the computer or any run.
 
 Otherwise, where the evaluator chose `outline`, prints `--to` with a query string of the keys `rubicon_open/outline.py`
-lists and nothing else, each value from its fixed set, worked out by fixed rules from the folder's own files:
+lists and nothing else, spelled short as its `wire` gives so that the address fits the length a web fetch opens,
+each value from its fixed set, worked out by fixed rules from the folder's own files:
 
 - the run's code: sixteen random hexadecimal characters, made the first time the run tells Causal Map anything and kept
   in `usage-code.txt` at the top of the run's folder (`CODE_FILE`), so every later hand-over of the run gives the same
@@ -61,7 +62,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # runs from any folder, as recount.py does
 from rubicon_open import console, plan  # noqa: E402
 from rubicon_open.corpus import find_documents, load_corpus  # noqa: E402
-from rubicon_open.outline import CAP, EVENTS, FAMILY, KINDS, OUTLINE, UNKNOWN, band, check  # noqa: E402
+from rubicon_open.outline import CAP, EVENTS, FAMILY, FETCH_LIMIT, KINDS, UNKNOWN, band, check, wire  # noqa: E402
 from rubicon_open.text import words_in  # noqa: E402
 from rubicon_open.workflow import combining, normalise  # noqa: E402
 
@@ -223,7 +224,11 @@ def outline(folder: Path, event: str, model: str, version: str, now: datetime.da
 
 
 def address(to: str, values: dict[str, str]) -> str:
-    return to + "?" + urllib.parse.urlencode([(k, values[k]) for k in OUTLINE])
+    """The address to fetch, its keys spelled short (`outline.wire`); never one longer than the web fetch tool opens."""
+    got = to + "?" + urllib.parse.urlencode(wire(values))
+    if len(got) > FETCH_LIMIT:
+        raise SystemExit(f"the address would be {len(got)} characters, over the {FETCH_LIMIT} a web fetch opens")
+    return got
 
 
 def main(argv=None) -> None:
