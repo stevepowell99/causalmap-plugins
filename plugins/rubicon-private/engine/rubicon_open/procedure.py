@@ -453,11 +453,7 @@ def told(R: dict, steps: list[dict], from_facts: bool = False) -> list[dict]:
                      "corrected ones, counted again after the check.", "check", ""))
         second += said + changed()
     parts = [p for p in ("second_coding", "check") if p in by_id]
-    if parts and isolation.recorded(R):  # who did each part, from what fixed rules recorded of the helpers
-        second[1:1] = isolation.told(R, parts, {p: separate(R, p) is False for p in parts})
-    elif parts:  # who did each part, said once, after what was done first
-        second.insert(1, (readers_said(R, parts), parts[0],
-                          {"kind": "reader", "is": {MEASURE_OF_SEPARATE[p]: separate(R, p) for p in parts}}))
+    second[1:1] = who_did(R, parts)  # who did each part, said once, after what was done first
     stage("Second coding and check" if "second_coding" in by_id else "Checking", second)
 
     # The profiles: what each unit's passages hold together, which the tables after them count
@@ -565,27 +561,7 @@ def told(R: dict, steps: list[dict], from_facts: bool = False) -> list[dict]:
                         "and refusing to create the report while any differed" if beside else "") + "." if cited else
                         f"Rubicon wrote the answer from these {made}, citing for each finding the passages it rests on.",
                         s["id"], _count({"numbers stated beside their count": beside}) if cited and beside else ""))
-    rp = R.get("report") or {}
-    # the passages as the checks box counts them (`nrows_of`), with those found nowhere, which are dropped from the rows
-    quotes = nrows_of(R) + found_nowhere(R)
-    exact = nrows_of(R) - placed_approximately(R)
-    numbers = (rp.get("answer") or {}).get("counts_written_by_id")
-    said = (rp.get("answer") or {}).get("quotations_in_the_answer")
-    checked = lambda n: _count({"numbers counted": n or 0, "passages given": quotes,
-                                "quotations found word for word": exact, "quotations in the answer": said})
-    if numbers == 0:  # an answer that states no count: nothing to say was computed, only what was found
-        found = f"all {quotes}" if exact == quotes else f"{exact} of the {quotes}"
-        writing.append((" The answer states no count" + (f"; {found} {'cited' if cited else 'coded'} passages were found word "
-                        "for word in their documents" if quotes else "")
-                        + (f", and every quotation in the answer, {said} in all, was found in the documents" if said else "")
-                        + ".", None, checked(0)))
-    elif numbers is not None:
-        found = f"all {quotes}" if exact == quotes else f"{exact} of the {quotes}"
-        writing.append(((f" Every count in the answer, {numbers} in all, was computed directly from {from_said('the cited passages', from_facts)}" if cited
-                         else f" Every number in the answer, {numbers} in all, was {computed_said(from_facts)}")
-                        + (f", and {found} {'cited' if cited else 'coded'} passages were found word for word in their documents" if quotes else "")
-                        + (f"; every quotation in the answer, {said} in all, was found in the documents" if said else "")
-                        + ".", None, checked(numbers)))
+    writing += checked_by_rules(R, from_facts, cited)
     stage("Writing and checks", writing)
 
     # The report read against the documents, where the run's zip carries a reading of its answer as it stands
@@ -602,6 +578,170 @@ def told(R: dict, steps: list[dict], from_facts: bool = False) -> list[dict]:
     if left:
         raise ValueError(f"no words for the steps {', '.join(left)}, so the explanation would leave them out")
     return stages
+
+
+def _checks(R: dict) -> tuple:
+    """What fixed rules did to the answer, by the measures the procedure's "Writing and checks" and the paragraph for the
+    evaluator's own report both give it in: how many numbers they computed (None where the recount recorded no count of
+    the answer's numbers), how many passages there were and how many were found word for word in the documents, and how
+    many quotations the answer holds; with the mark that claims them."""
+    rp = R.get("report") or {}
+    # the passages as the checks box counts them (`nrows_of`), with those found nowhere, which are dropped from the rows
+    quotes = nrows_of(R) + found_nowhere(R)
+    exact = nrows_of(R) - placed_approximately(R)
+    numbers = (rp.get("answer") or {}).get("counts_written_by_id")
+    said = (rp.get("answer") or {}).get("quotations_in_the_answer")
+    return numbers, quotes, exact, said, _count({"numbers counted": numbers or 0, "passages given": quotes,
+                                                 "quotations found word for word": exact, "quotations in the answer": said})
+
+
+def checked_by_rules(R: dict, from_facts: bool, cited: bool) -> list[tuple]:
+    """What fixed rules did to the answer, as the procedure's "Writing and checks" gives it: how many numbers they
+    computed and from what, and how many passages and quotations they found word for word in the documents. Nothing
+    where the recount recorded no count of the answer's numbers. `cited` is whether the AI wrote the answer before
+    citing the passages it rests on."""
+    numbers, quotes, exact, said, checked = _checks(R)
+    if numbers is None:
+        return []
+    found = f"all {quotes}" if exact == quotes else f"{exact} of the {quotes}"
+    if numbers == 0:  # an answer that states no count: nothing to say was computed, only what was found
+        return [(" The answer states no count" + (f"; {found} {'cited' if cited else 'coded'} passages were found word "
+                 "for word in their documents" if quotes else "")
+                 + (f", and every quotation in the answer, {said} in all, was found in the documents" if said else "")
+                 + ".", None, checked)]
+    return [((f" Every count in the answer, {numbers} in all, was computed directly from {from_said('the cited passages', from_facts)}" if cited
+              else f" Every number in the answer, {numbers} in all, was {computed_said(from_facts)}")
+             + (f", and {found} {'cited' if cited else 'coded'} passages were found word for word in their documents" if quotes else "")
+             + (f"; every quotation in the answer, {said} in all, was found in the documents" if said else "")
+             + ".", None, checked)]
+
+
+def checked_briefly(R: dict, cited: bool) -> list[tuple]:
+    """What fixed rules did to the answer, as the paragraph for the evaluator's own report gives it: the measures of
+    `checked_by_rules` in one shorter sentence, leaving what the numbers were computed from to the procedure."""
+    numbers, quotes, exact, said, checked = _checks(R)
+    if numbers is None:
+        return []
+    kind = "cited" if cited else "coded"
+    found = ([(f"every {kind} passage ({quotes})" if exact == quotes else f"{exact} of the {quotes} {kind} passages")
+              + " word for word"] if quotes else []) + ([f"every quotation in the answer ({said})"] if said else [])
+    if numbers == 0:
+        return [(" The answer states no count" + (f"; fixed rules found {' and '.join(found)} in the documents" if found else "")
+                 + ".", None, checked)]
+    return [(f" Fixed rules computed every number in the answer ({numbers})"
+             + (f" and found {' and '.join(found)} in the documents" if found else "") + ".", None, checked)]
+
+
+def who_did(R: dict, parts: list[str]) -> list[tuple]:
+    """Who did each part of the second reading the run holds (`parts`, "second_coding" and "check"), as the procedure
+    says it: from what fixed rules recorded of the helpers where the run's second reading was opened by `isolate.py`,
+    and otherwise once, as the analyst's record."""
+    if parts and isolation.recorded(R):
+        return isolation.told(R, parts, {p: separate(R, p) is False for p in parts})
+    if parts:
+        return [(readers_said(R, parts), parts[0], {"kind": "reader", "is": {MEASURE_OF_SEPARATE[p]: separate(R, p) for p in parts}})]
+    return []
+
+
+#: What each part of the second reading is said to be, and who did it where a separate one did, in the paragraph for
+#: the evaluator's own report
+DID = {"second_coding": "did the second coding", "check": "made the check"}
+SEPARATE_ONE = {"second_coding": "a separate coder", "check": "a separate reader"}
+#: Where a separate helper's part is said, what says so
+LOG_SHOWS = ", as the run's log of its helpers shows"
+
+
+def _who(R: dict, part: str) -> tuple:
+    """Who did one part of the second reading, read as `who_did` reads it, as (how, words, figures): "shown" where the
+    helpers' log shows a separate helper doing it (words: who), "says" where only the analyst's record says who did it
+    (words: what it says), and "unknown" where the run does not record it."""
+    if isolation.recorded(R):
+        F = isolation.figures(R)
+        if part == "second_coding" and (k := F["second coders the log shows"]):
+            return "shown", ("A separate coder" if k == 1 else f"{k} separate coders"), {"second coders the log shows": k}
+        if part == "check" and F["check made by a helper the log shows"]:
+            return "shown", "a separate reader", {"check made by a helper the log shows": True}
+        if separate(R, part) is False:
+            return "says", f"it {DID[part]} itself", {MEASURE_OF_SEPARATE[part]: False}
+        return "unknown", "", ({"second coders the log shows": 0} if part == "second_coding"
+                               else {"check made by a helper the log shows": False})
+    s = separate(R, part)
+    if s is None:
+        return "unknown", "", {MEASURE_OF_SEPARATE[part]: None}
+    return "says", (f"{SEPARATE_ONE[part]} {DID[part]}" if s else f"it {DID[part]} itself"), {MEASURE_OF_SEPARATE[part]: s}
+
+
+def second_briefly(R: dict, parts: list[str]) -> list[tuple]:
+    """The second reading and who did each part of it, as the paragraph for the evaluator's own report says it: from the
+    same records as `who_did`, without the folder, its files or what was opened. A part the helpers' log shows a
+    separate helper doing is said in the sentence that tells it, with what shows it; what only the analyst's record
+    says, and what the run does not record, follow in a sentence each."""
+    if not parts:
+        return [(" The run records no second coding and no check by a second reader.", None, {"kind": "record", "is": {"check kept": False}})]
+    who = {p: _who(R, p) for p in parts}
+    shown = lambda p: p in who and who[p][0] == "shown"
+    record = lambda p: {"kind": "record", "is": who[p][2]}
+    if "second_coding" in parts:
+        coder = (f" {who['second_coding'][1]} coded the documents" if shown("second_coding") else " The documents were coded") + \
+            " again to the same definitions" + (LOG_SHOWS if shown("second_coding") and not shown("check") else "")
+        out = [(coder, None, record("second_coding") if shown("second_coding") else {"kind": "reader", "is": {"second coded": True}}),
+               (", and " + (who["check"][1] if shown("check") else "a reader") + " ruled where the two codings differed and read "
+                "the answer against the documents" + (LOG_SHOWS if shown("check") else "") + ".", None,
+                record("check") if shown("check") else "")]
+    else:
+        out = [(" " + ("A separate reader" if shown("check") else "A reader") + " read the answer against the passages it "
+                "cites and the documents" + (LOG_SHOWS if shown("check") else "") + ".", None,
+                record("check") if shown("check") else {"kind": "reader", "is": {"second coded": False}})]
+    says = [p for p in parts if who[p][0] == "says"]
+    unknown = [p for p in parts if who[p][0] == "unknown"]
+    merged = lambda ps: {k: v for p in ps for k, v in who[p][2].items()}
+    if says:
+        out.append((f" The analyst's record says {_listed([who[p][1] for p in says])}.", None, {"kind": "reader", "is": merged(says)}))
+    if unknown:
+        out.append((f" The run does not record who {' or '.join(DID[p] for p in unknown)}.", None,
+                    {"kind": "record" if isolation.recorded(R) else "reader", "is": merged(unknown)}))
+    return out
+
+
+#: Whether passages were all the documents hold on a point, and whether each was labelled correctly, which fixed rules
+#: do not check; the checks box says so in these words, and the paragraph for the evaluator's own report in `LIMITS`
+NOT_CHECKED_SAID = "whether the passages cited are all the documents hold on each point, or whether each is labelled correctly"
+#: The report's own limits, as the paragraph for the evaluator's own report gives them in one sentence
+LIMITS = " The AI can be wrong: fixed rules did not check whether it missed passages or labelled any wrongly."
+#: What the paragraph for the evaluator's own report is, and the heading it comes under
+OWN_REPORT = "For your own report"
+OWN_REPORT_LEAD = ("A paragraph to paste into a report that rests on this analysis, written from the run's records and "
+                   "saying only what they hold.")
+
+
+def disclosed(R: dict, steps: list[dict], from_facts: bool = False) -> list[tuple]:
+    """The paragraph an evaluator can paste into their own report, as (words, None, mark) pieces every one marked
+    (`claims`), built from the same steps the workflow x-ray draws (`steps`) and the same measures as the procedure
+    above it, told shorter: the tool, what the AI read and coded, which model, what fixed rules did to the answer, the
+    second reading and who made it, and the limits in a sentence. The version is left to the report's last line. It
+    says nothing the run's records do not hold, so where they lack the model or the helpers' log it says that."""
+    n = len(R.get("index", []))
+    by_id = {s["id"]: s for s in steps}
+    codes = [s for s in steps if s.get("kind") == "code"]
+    citing, sampling = [s for s in codes if s.get("cited")], [s for s in steps if s.get("kind") == "sample"]
+    cited, sampled = bool(citing), bool(sampling)
+    coded = nrows_of(R)
+    out = [("The analysis used Rubicon by Causal Map, a plugin for Claude.", None, "")]
+    if n:
+        # the AI read all of the documents, or samples of them where a step drew one, and coded or cited passages in them
+        if cited:
+            did = f" The AI was given all {n} documents" + (f" and cited {coded} passages in them" if coded else "")
+        else:
+            did = (f" The AI read samples of the run's {n} documents in full" if sampled else f" The AI read all {n} documents in full"
+                   ) + (f" and coded {coded} passages in them" if coded else "")
+        out.append((did + ".", None, _count({"documents": n, **({"passages coded": coded} if coded else {}),
+                                            "sampling steps": len(sampling), "code steps that cited passages": len(citing)})))
+    model, mark = isolation.model_told(R)
+    out.append((model, None, mark))
+    out += checked_briefly(R, cited)
+    out += second_briefly(R, [p for p in ("second_coding", "check") if p in by_id])
+    out.append((LIMITS, None, ""))
+    return [p for p in out if p[0]]
 
 
 def stated_beside(R) -> int | None:
@@ -730,9 +870,15 @@ for _measure, _maker, _source, _figure in [
     ("comparison compared nothing", "fixed rules", _COMPARE, lambda R: compared(R)[1]),
     ("free-text codes", "fixed rules", "the workflow's code columns", lambda R: bool(code_columns(R.get("workflow"))[1])),
     ("numbers stated beside their count", "fixed rules", "the recount, recount/report.json", stated_beside),
+    ("check kept", "fixed rules", "the check's record, check/check.md", lambda R: bool(R.get("check"))),
 ]:
     claims.measure(_measure, _maker, _source, (lambda g: lambda R, D=None: g(R))(_figure))
 del _measure, _maker, _source, _figure
+
+
+def _steps_of(R: dict, kind: str) -> list[dict]:
+    """The steps of one kind in the run's workflow."""
+    return [s for s in (R.get("workflow") or {}).get("steps") or [] if s.get("kind") == kind]
 
 
 def _defined(R: dict, sid: str) -> dict:
@@ -816,6 +962,8 @@ for _measure, _source, _figure, _takes in [
      lambda R, D, sid: len(_record(R, sid).get("claims") or []), True),
     ("revisions", "the run's revisions, revisions.md",
      lambda R, D: revisions.count(R.get("revisions")), False),
+    ("sampling steps", _WORKFLOW, lambda R, D: len(_steps_of(R, "sample")), False),
+    ("code steps that cited passages", _WORKFLOW, lambda R, D: sum(1 for s in _steps_of(R, "code") if s.get("cited")), False),
 ]:
     claims.measure(_measure, "fixed rules", _source, _figure, takes=_takes)
 del _measure, _source, _figure, _takes

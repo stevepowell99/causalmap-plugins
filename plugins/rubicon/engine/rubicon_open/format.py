@@ -322,7 +322,8 @@ FOLDER = [
                                   "both coders' passages, written by `compare.py`), `first/<step id>.json` (the first "
                                   "coder's rows as `compare.py` compared them), `rulings.json` (the check's ruling on "
                                   "each place the two codings differed, as Recorded judgements says), what the second "
-                                  "coder was given (`given.json`), the log of the helpers (`helpers.json`) and "
+                                  "coder was given (`given.json`), the log of the helpers (`helpers.json`, which also holds "
+                                  "the model ids their transcripts and the analyst's session name) and "
                                   "`readers.json`, which says from that log whether the second coding and the check were "
                                   "made by a reader separate from the analyst."),
     ("check.md", "the checker", "The check: a fresh reader's reading of the answer against the passages it cites and "

@@ -7,7 +7,8 @@ as far as the evaluator has agreed.
     python usage.py <run folder or documents folder> --event report|revision|combined --model <family> --to <address> --data <plugin data folder>
 
 With `--consent`, records the evaluator's answer to whether Rubicon may send anything, in `usage-consent.json` in the
-plugin's data folder (`CONSENT_FILE`), so it holds for every later run on this computer until they change it, and reads
+plugin's data folder (`CONSENT_FILE`), so it holds for every later run that finds that folder until they change it (in
+Claude Code every run on the computer, in a chat in the Claude app only the runs of that chat), and reads
 it back: `outline`, the run's outline after each hand-over and the version check at the start; `check`, the version
 check alone; `none`, nothing at all. The other two forms read that answer first and print an address only where it
 allows one, so the evaluator's answer is kept by fixed rules rather than by the model's memory; where it allows none,
@@ -74,7 +75,7 @@ def _json(path: Path):
         return None
 
 
-#: Where the evaluator's answer is kept: in the plugin's data folder, so it holds for every run on this computer
+#: Where the evaluator's answer is kept: in the plugin's data folder, so it holds for every run that finds that folder
 CONSENT_FILE = "usage-consent.json"
 #: What the evaluator can agree to, each with what is then sent and what is said when no address is printed
 CHOICES = {
@@ -246,7 +247,7 @@ def main(argv=None) -> None:
         if a.folder or a.event or a.model or a.check or a.to:
             raise SystemExit("--consent takes --data alone: it records the evaluator's answer and sends nothing")
         record(a.data, a.consent)
-        print(f"Kept on this computer: {CHOICES[a.consent]}.")
+        print(f"Kept in Rubicon's data folder for later runs: {CHOICES[a.consent]}.")
         return
     if not a.to or not a.to.startswith("https://") or "?" in a.to:
         raise SystemExit("--to takes an https address without a query string")

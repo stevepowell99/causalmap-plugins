@@ -2451,9 +2451,16 @@ def how_done(R, static=False, D=None):
         whole = all(m is not None for _, _, m in st["parts"])
         return (f'<p{claims.CONTAINER if whole else ""}><b{claims.plain() if whole else ""}>{esc(st["title"])}.</b> '
                 + "".join(piece(sid, list(ps)) for sid, ps in itertools.groupby(st["parts"], key=lambda p: p[1])) + "</p>")
-    paras = claims.refuse("".join(para(st) for st in procedure.told(R, drawn_steps(R), counts_from_facts(R, D))), R, D)
-    return paras + ("" if static else f'<p class="small">The workflow x-ray beside {STEP_BY_STEP}, below, draws the same '
-                    "procedure, a box for each stage and what it made.</p>")
+    steps, from_facts = drawn_steps(R), counts_from_facts(R, D)
+    paras = "".join(para(st) for st in procedure.told(R, steps, from_facts))
+    # the paragraph to paste into the evaluator's own report, in the Word copy too, where nothing folds: told from the same
+    # steps and figures, so it cannot disagree with the procedure above it, and every piece of it marked (`claims`)
+    own = (f'<p{claims.CONTAINER}><b{claims.plain()}>{procedure.OWN_REPORT}.</b> {claims.said(esc(procedure.OWN_REPORT_LEAD))}</p>'
+           f'<blockquote class="own-report"{claims.CONTAINER}>'
+           + "".join(marked(t.removeprefix(" ") if i == 0 else t, m) for i, (t, _, m) in enumerate(procedure.disclosed(R, steps, from_facts)))
+           + "</blockquote>")
+    return claims.refuse(paras, R, D) + ("" if static else f'<p class="small">The workflow x-ray beside {STEP_BY_STEP}, below, draws the same '
+                                         "procedure, a box for each stage and what it made.</p>") + claims.refuse(own, R, D)
 
 
 def further(R, D=None):
@@ -2846,8 +2853,7 @@ del _measure, _figure
 
 #: The verification box's title, the line under it, and its last line, on what nothing checked
 BOX_TITLE = "What was automatically checked in this report"
-NOT_CHECKED = ("<b>Not checked:</b> whether the passages cited are all the documents hold on each point, "
-               "or whether each is labelled correctly.")
+NOT_CHECKED = f"<b>Not checked:</b> {procedure.NOT_CHECKED_SAID}."
 VERIFIED_WHEN = "Checked when this report was created"
 
 
@@ -2893,14 +2899,25 @@ def annexes(inner):
 SECTION = re.compile(r'<(?:section|aside)\s[^>]*\bid="([^"]+)"[^>]*>\s*(?:<p\b[^>]*>.*?</p>\s*)?<h2\b[^>]*>(.*?)</h2>', re.S)
 
 
-def contents(main, annexed):
-    """The floating contents (report.css hides it on narrow screens): the main sections, given as (id, heading), then
-    the annexes, read off their own markup so the list is never a second copy of their headings."""
+def contents_list(main, annexed):
+    """The report's contents: the main sections, given as (id, heading), then the annexes, read off their own markup
+    so the list is never a second copy of their headings."""
     li = lambda i, t: f'<li><a href="#{esc(i)}">{esc(t)}</a></li>'
     annex = [(i, html.unescape(re.sub(r"<[^>]+>", "", t)).strip()) for i, t in SECTION.findall(annexed) if i != "annexes"]
-    return ('<nav class="toc" aria-label="Contents"><div><ol>' + "".join(li(i, t) for i, t in main) + "</ol>"
-            f'<p class="toc-part"><a href="#annexes">{ANNEXES}</a></p><ol>' + "".join(li(i, t) for i, t in annex)
-            + "</ol></div></nav>")
+    return ("<ol>" + "".join(li(i, t) for i, t in main) + "</ol>"
+            f'<p class="toc-part"><a href="#annexes">{ANNEXES}</a></p><ol>' + "".join(li(i, t) for i, t in annex) + "</ol>")
+
+
+def contents(main, annexed):
+    """The floating contents, beside the reading column where the window is wide enough (report.css)."""
+    return f'<nav class="toc" aria-label="Contents"><div>{contents_list(main, annexed)}</div></nav>'
+
+
+def contents_folded(main, annexed):
+    """The same contents, folded under the question, where the window is too narrow for the floating list (report.css
+    shows one or the other, at one width)."""
+    return (f'<details class="toc-fold"><summary><b>Contents</b></summary>'
+            f'<nav aria-label="Contents">{contents_list(main, annexed)}</nav></details>')
 
 
 def page(R, fragment=False):
@@ -2927,10 +2944,11 @@ def page(R, fragment=False):
   <h2>What next</h2>
   {further(R, D)}
 </aside>""")
+    sections = [("top", "Short answer")] + R["toc"]
     content = f"""<title>{esc(heading(R, title))}</title>
 <style>{assets.fonts_css()}{css}</style>
 <div class="wrap">
-{contents([("top", "Short answer")] + R["toc"], annexed)}
+{contents(sections, annexed)}
 <main>
 <header class="cover" id="top">
   <p class="eyebrow">{site_link("Rubicon report")}</p>
@@ -2938,6 +2956,7 @@ def page(R, fragment=False):
   <p class="how-to">{HOW_TO_READ}</p>
   {asked(R)}
   {synthetic(R)}
+  {contents_folded(sections, annexed)}
   <div class="lead">{lead}</div>
   {facts(R, D)}
 </header>

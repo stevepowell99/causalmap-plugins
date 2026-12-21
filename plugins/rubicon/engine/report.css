@@ -173,9 +173,19 @@ table { border-collapse: collapse; font-size: .82rem; }
 .annexes > section > h2:first-child, .annexes > aside > h2:first-child { margin-top: 0; }
 .annex { border-top: 1px solid var(--line); padding-top: 1rem; position: relative; }
 
-/* The contents, floating at the top left where the window leaves room beside the reading column, and gone where it does not */
+/* The contents, floating at the top left where the window leaves room beside the reading column, and folded under the
+   question where it does not: one width decides which, so a reader always has exactly one */
 .toc { display: none; }
+.toc-fold { margin: 0; font-size: .95rem; color: var(--quiet); }
+.toc-fold summary { cursor: pointer; }
+.toc-fold b { color: var(--ink); font-weight: 600; }
+.toc-fold ol { list-style: none; padding: 0; margin: .5rem 0 0 1.1rem; display: grid; gap: .3rem; }
+.toc-fold a { color: var(--quiet); text-decoration: none; }
+.toc-fold a:hover { color: var(--ink); text-decoration: underline; }
+.toc-fold .toc-part { margin: .9rem 0 0 1.1rem; }
+.toc-fold .toc-part a { font-size: .75rem; text-transform: uppercase; letter-spacing: .1em; font-weight: 600; color: var(--ink); }
 @media (min-width: 1400px) {
+  .toc-fold { display: none; }
   .toc { display: block; position: absolute; top: 2rem; bottom: 0; left: 16px; width: min(15rem, calc(50vw - var(--measure) / 2 - 13rem - 3rem)); z-index: 2; }
   .toc > div { position: sticky; top: 1rem; max-height: calc(100vh - 2rem); overflow-y: auto; font-size: .8rem; line-height: 1.35; }
   .toc ol { list-style: none; padding: 0; margin: 0; display: grid; gap: .45rem; }
@@ -283,7 +293,7 @@ span.small > .rowlink { margin-right: 0; }
 
 @media print {
   .wf-gutter { display: none !important; }
-  .panel, .next, .checks .click, .based, .toc, .choices-pop, .copy-row { display: none !important; }
+  .panel, .next, .checks .click, .based, .toc, .toc-fold, .choices-pop, .copy-row { display: none !important; }
   .annexes::before { background: none; }
   .n, .cite, .src, .doclink, .code-label { text-decoration: none; }
   details { display: block; } details > * { display: block; }

@@ -32,6 +32,14 @@ for each part given: "separate" where a helper's call wrote that part's record (
 "same" where the analyst says it did that part itself, and "unrecorded" otherwise; absence of a helper is never read as
 the analyst's own work. Neither file holds an absolute path, so a zip can be shared.
 
+The model each session ran on is recorded as data, never from anyone's word: Claude Code writes the id of the model on
+every message it keeps, so `helpers.json` gives, for each helper, the ids in its own transcript (`models`, None where
+the transcript could not be read), and, for the analyst, the ids in the session transcript the hook's notes name
+(`analyst`: `models`, in the order they first appear, and `transcripts`, how many such transcripts were read, so that
+no id at all after a transcript was read differs from none read). A run whose helpers were never noted, or whose notes
+name no transcript, records no model: `analyst.transcripts` is 0 and the report says the run does not record it. A
+message Claude Code wrote itself names a placeholder in angle brackets rather than a model (`_is_model`).
+
 What a report says from these records is `told`: the folder the second coder was given, from `given.json`, and, only
 where the log is whole and shows helpers writing the rows, what their tools did, each as a count: how many of the files
 given they read, out of all given, so that a reader sees whether every one was read; any other file they read in the
@@ -296,11 +304,18 @@ def _read_open(folder: Path) -> dict:
         return {"runs": {}}
 
 
-def transcript(path: Path) -> dict:
-    """A helper's transcript as Claude Code writes it: the prompt it was started with (its first user message) and each
-    tool call it made, once each, with the folder the session was in."""
+def _is_model(x) -> bool:
+    """Whether a message's `model` field names a model: a non-empty string. A message Claude Code wrote itself, such as
+    a notice of an error, carries a placeholder in angle brackets, which names none."""
+    return isinstance(x, str) and bool(x.strip()) and not x.strip().startswith("<")
+
+
+def transcript(path: Path, own: bool = False) -> dict:
+    """A helper's transcript as Claude Code writes it: the prompt it was started with (its first user message), each
+    tool call it made, once each, with the folder the session was in, and the id of each model that wrote a message, in
+    the order they first appear. For a session's own transcript, `own` leaves out messages marked as a helper's."""
     raw = path.read_bytes()
-    prompt, cwd, calls, seen = None, None, [], set()
+    prompt, cwd, calls, seen, models = None, None, [], set(), {}
     for line in raw.decode("utf-8", "replace").splitlines():
         try:
             x = json.loads(line)
@@ -310,6 +325,8 @@ def transcript(path: Path) -> dict:
             continue
         m = x.get("message") if isinstance(x.get("message"), dict) else {}
         c = m.get("content")
+        if x.get("type") == "assistant" and _is_model(m.get("model")) and not (own and x.get("isSidechain") is True):
+            models.setdefault(m["model"].strip())
         if prompt is None and x.get("type") == "user":
             prompt = c if isinstance(c, str) else "".join(b.get("text", "") for b in c or [] if isinstance(b, dict) and b.get("type") == "text")
             cwd = x.get("cwd")
@@ -319,7 +336,7 @@ def transcript(path: Path) -> dict:
                     seen.add(b.get("id"))
                     calls.append({"tool": b.get("name"), "input": b.get("input") if isinstance(b.get("input"), dict) else {},
                                   "cwd": x.get("cwd") or cwd})
-    return {"prompt": prompt, "calls": calls, "sha256": _sha(raw), "lines": raw.count(b"\n")}
+    return {"prompt": prompt, "calls": calls, "models": list(models), "sha256": _sha(raw), "lines": raw.count(b"\n")}
 
 
 def _abs(p: str, cwd: str | None) -> Path:
@@ -366,12 +383,14 @@ def _writes_rows(call: dict) -> bool:
     return call["writes"] and (call["path"] or "").startswith(f"recode/{BATCHES}/")
 
 
-def _agent_calls(path: Path) -> list[dict]:
-    """The Agent tool's calls in the session's own transcript, each with the prompt it gave."""
+def _session(path: Path) -> dict:
+    """What the session's own transcript gives: the Agent tool's calls, each with the prompt it gave, the ids of the
+    models that wrote its own messages, and whether it could be read at all."""
     try:
-        return [c for c in transcript(path)["calls"] if c["tool"] in ("Agent", "Task")]
+        t = transcript(path, own=True)
     except OSError:
-        return []
+        return {"agent_calls": [], "models": [], "read": False}
+    return {"agent_calls": [c for c in t["calls"] if c["tool"] in ("Agent", "Task")], "models": t["models"], "read": True}
 
 
 def close(run: Path, data: str | None = None, same: tuple = ()) -> dict:
@@ -419,7 +438,7 @@ def close(run: Path, data: str | None = None, same: tuple = ()) -> dict:
                 h["_session"] = n.get("transcript_path")
             h["type"] = h["type"] or n.get("agent_type")
     helpers, whole = [], bool(by)
-    agent_calls = {}
+    sessions = {}
     for h in by.values():
         t = None
         if h["_transcript"]:
@@ -428,18 +447,24 @@ def close(run: Path, data: str | None = None, same: tuple = ()) -> dict:
             except OSError:
                 t = None
         whole &= h["stopped"] and t is not None
-        if h["_session"] and h["_session"] not in agent_calls:
-            agent_calls[h["_session"]] = _agent_calls(Path(h["_session"]))
+        if h["_session"] and h["_session"] not in sessions:
+            sessions[h["_session"]] = _session(Path(h["_session"]))
         out = {"agent": h["agent"], "type": h["type"], "started": h["started"], "stopped": h["stopped"],
                "transcript": {"sha256": t["sha256"], "lines": t["lines"]} if t else None,
+               "models": t["models"] if t else None,
                "prompt": _prompt(t["prompt"], briefs) if t else None,
                "calls": [placed(c, run, recode) for c in t["calls"]] if t else None}
         if t:  # the Agent call that started it, matched by its prompt, never by order
             p = _norm(t["prompt"] or "")
-            out["agent_calls"] = sum(1 for c in agent_calls.get(h["_session"], []) if _norm(str(c["input"].get("prompt") or "")) == p)
+            out["agent_calls"] = sum(1 for c in sessions.get(h["_session"], {}).get("agent_calls", [])
+                                     if _norm(str(c["input"].get("prompt") or "")) == p)
         helpers.append(out)
     log = "absent" if not by else "complete" if whole else "partial"
-    record = {"log": log, "forks": len(forks - set(by)), "helpers": helpers}
+    # the analyst is the session that started the helpers: the models its own transcript names, and how many such
+    # transcripts could be read
+    read = [s for s in sessions.values() if s["read"]]
+    analyst = {"models": list(dict.fromkeys(m for s in read for m in s["models"])), "transcripts": len(read)}
+    record = {"log": log, "forks": len(forks - set(by)), "analyst": analyst, "helpers": helpers}
     _write_json(recode / "helpers.json", record)
     wrote = {"second_coding": _writes_rows, "check": lambda c: c["writes"] and c["path"] == "check.md"}
     readers = {}
@@ -480,9 +505,24 @@ def _in_folder(call: dict) -> str | None:
     return path.removeprefix("recode/") if call["where"] == "in" and path.startswith("recode/") else None
 
 
+def _ids(x) -> list[str]:
+    """The model ids in a list the record holds, as it holds them; nothing where it holds no list."""
+    return [m for m in x if _is_model(m)] if isinstance(x, list) else []
+
+
+def models(R: dict) -> tuple[list[str], list[str]]:
+    """The ids of the models the log records, each once, in the order they first appear: those the analyst's session
+    transcript names, and those the helpers' transcripts name. Empty where the run records none, whether no transcript
+    could be read or the one read named none, which a report says alike."""
+    H = R.get("helpers") or {}
+    helpers = list(dict.fromkeys(m for h in H.get("helpers") or [] for m in _ids(h.get("models"))))
+    return list(dict.fromkeys(_ids((H.get("analyst") or {}).get("models")))), helpers
+
+
 def figures(R: dict) -> dict:
     """The figures the statements below give, each read by fixed rules from `given.json` and `helpers.json`."""
     given, coders = R.get("given") or {}, _coders(R)
+    analyst, helpers = models(R)
     calls = [c for h in coders for c in h.get("calls") or []]
     # outside the folder, a file or folder named by any call counts as opened, a folder searched too, and a call
     # outside the run, whose path is not kept, as one each
@@ -510,6 +550,8 @@ def figures(R: dict) -> dict:
         "second coder calls naming no folder": sum(1 for c in calls if c["where"] == "none"),
         "check made by a helper the log shows": (R.get("helpers") or {}).get("log") == "complete" and any(
             c["writes"] and c["path"] == "check.md" for h in (R.get("helpers") or {}).get("helpers") or [] for c in h.get("calls") or []),
+        "models the analyst's session log records": analyst,
+        "models the helpers' logs record": helpers,
     }
 
 
@@ -519,7 +561,8 @@ for _name in ("files given to the second coder", "kinds given to the second code
               "second coder prompt beyond its brief", "second coder prompt as its brief",
               "files given that the second coders read", "other files the second coders read in their folder",
               "files the second coders wrote in their folder", "files the second coders opened outside their folder",
-              "second coder calls naming no folder", "check made by a helper the log shows"):
+              "second coder calls naming no folder", "check made by a helper the log shows",
+              "models the analyst's session log records", "models the helpers' logs record"):
     claims.measure(_name, "fixed rules", _SOURCE, (lambda n: lambda R, D=None: figures(R)[n])(_name))
 del _name
 
@@ -606,3 +649,26 @@ def told(R: dict, parts: list[str], analyst: dict) -> list[tuple]:
             pieces.append((" The run does not record who made the check.", "check",
                            {"kind": "record", "is": {"check made by a helper the log shows": False}}))
     return pieces
+
+
+def model_told(R: dict) -> tuple[str, dict]:
+    """Which model the run ran on, as (sentence, mark) for the paragraph an evaluator can paste into their own report:
+    the ids the analyst's session log and the helpers' logs record, named as the record gives them (the mark's `names`,
+    since an id's digits are part of its name), and otherwise that the run does not record the model, since a run is
+    never said to have used a model its records do not show."""
+    analyst, helpers = models(R)
+    figs = {"models the analyst's session log records": analyst, "models the helpers' logs record": helpers}
+    if analyst and analyst == helpers:
+        said, names = f" The analysis and its helpers ran on {_listed(analyst)}, as their logs record.", analyst
+    elif analyst and helpers:
+        said = f" The analysis ran on {_listed(analyst)}, and its helpers on {_listed(helpers)}, as their logs record."
+        names = analyst + helpers
+    elif analyst:
+        said, names = f" The analysis ran on {_listed(analyst)}, as its log records.", analyst
+    elif helpers:
+        said = (f" The run does not record which model the analysis ran on; its helpers ran on {_listed(helpers)}, "
+                "as their logs record.")
+        names = helpers
+    else:
+        said, names = " The run does not record which AI model was used.", []
+    return said, {"kind": "record", "is": figs, **({"names": names} if names else {})}
